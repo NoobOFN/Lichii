@@ -51,9 +51,9 @@ QPixmap SoftShadow(QSizeF size, qreal radius, int blur, const QColor& color, qre
 
 void PaintShadow(QPainter& painter, const QRectF& rect, qreal radius, int blur, int offset,
                  const QColor& color) {
-    painter.drawPixmap(rect.topLeft() + QPointF(-blur, offset - blur),
-                       SoftShadow(rect.size(), radius, blur, color,
-                                  painter.device()->devicePixelRatioF()));
+    ArtworkImage::DrawPixmap(
+        painter, rect.topLeft() + QPointF(-blur, offset - blur),
+        SoftShadow(rect.size(), radius, blur, color, painter.device()->devicePixelRatioF()));
 }
 
 } // namespace
@@ -63,9 +63,10 @@ GameCard::GameCard(QObject* parent) : QStyledItemDelegate(parent) {}
 QSize GameCard::UpdateSize(QSize available, bool carousel) {
     const auto setting = UISettings::values.game_cover_size.GetValue();
     show_name = UISettings::values.show_game_name.GetValue();
-    const int preferred = setting == UISettings::AutomaticGameIconSize
-                              ? std::clamp(available.width() * (carousel ? 20 : 16) / 100, 128, 416)
-                              : static_cast<int>(setting);
+    // Automatic artwork keeps one size, like the chrome around it, so a larger window shows more
+    // games instead of larger ones.
+    const int preferred = setting == UISettings::AutomaticGameIconSize ? (carousel ? 240 : 192)
+                                                                       : static_cast<int>(setting);
     const int max_width = available.width() - TileOffset - 8;
     const int max_height = available.height() - TileOffset - (show_name ? 22 : 0) - 16;
     icon_size = std::min(preferred, std::max(32, std::min(max_width, max_height)));
