@@ -427,8 +427,14 @@ bool Maxwell3D::IsFastDrawDeltaMethod(u32 method) {
 }
 
 void Maxwell3D::ProcessMethodCall(u32 method, u32 argument, u32 nonshadow_argument, bool is_last_call) {
-    if (!DrawManager::IsInstanceLoopMethod(method) && !IsFastDrawDeltaMethod(method) &&
-        !IsFastDrawQueryMethod(method)) {
+    // The two paths that end fast-draw reuse disagreed: ProcessDirtyRegisters keeps reuse across a
+    // fast-draw parameter, because the delta draw re-pushes the parameter with the next draw, while
+    // this one broke the chain for the same write. Ocarina of Time's vertex-ID base (0x1118, method
+    // 0x446) arrived as a method 34,602 times a second, taking about 89% of its draws back to the
+    // full path and ending ~100 more render passes a frame (254 against 150) for ~14 ms of GPU time.
+    // IsFastDrawParameter also covers the base vertex and instance, the constant buffer's address,
+    // size and offset, the index buffer, and the vertex streams and formats.
+    if (!IsFastDrawParameter(method)) {
         VideoCommon::Nx2FastDraw::Break(VideoCommon::Nx2FastDraw::Reason::Method, method);
     }
     if (GetNativeMacroEngine().native_turing && method == MAXWELL3D_REG_INDEX(clear_surface)) {
