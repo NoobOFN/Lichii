@@ -49,6 +49,12 @@ EDEN_NX2_FENCE_BATCH=1
 # Ocarina of Time with =0 (or =2): 30.9 fps against 38.9 unset, same spot and settings.
 #EDEN_NX2_FRAMES_AHEAD=1
 
+# Keep the render pass open when the game waits for idle, and defer the fragment barrier, instead
+# of ending the pass and inserting a full memory barrier (default: every driver). Ocarina of Time
+# issues one ~55 times a second: its GPU work fell from 43.8 to 33.5 ms a frame. =0 keeps the pass
+# open on MoltenVK only (the behaviour before this change), for an A/B against the other drivers.
+#EDEN_NX2_WFI_DEFER=1
+
 # --- Workarounds / Debug ---
 # Terrain/indirect drawing fix for Donkey Kong Bananza: enabled by default. Set to 0 only to leave to GPU.
 #EDEN_NX2_RESETFIX=0

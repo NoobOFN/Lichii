@@ -4998,7 +4998,13 @@ void RasterizerVulkan::WaitForIdle() {
     // next draw that reads what the earlier work wrote. Keep the pass open and defer that barrier,
     // as MoltenVK does on tile-based Apple GPUs: Ocarina's GPU work fell from 43.8 to 33.5 ms a
     // frame at the same passes and draws.
-    if (scheduler.IsRenderPassActive()) {
+    // EDEN_NX2_WFI_DEFER=0 keeps the pass open only on MoltenVK, as before this change, for an A/B
+    // of the fix on its own against the driver paths it now also covers.
+    static const bool defer_on_every_driver = [] {
+        const char* value = std::getenv("EDEN_NX2_WFI_DEFER");
+        return value == nullptr || std::string_view{value} != "0";
+    }();
+    if ((defer_on_every_driver || device.IsMoltenVK()) && scheduler.IsRenderPassActive()) {
         scheduler.DeferFragmentBarrier();
         fence_manager.SignalOrdering();
         return;
