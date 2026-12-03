@@ -410,24 +410,8 @@ bool Maxwell3D::IsFastDrawVertexBuffer(u32 method) {
 }
 
 bool Maxwell3D::IsFastDrawDeltaMethod(u32 method) {
-    /// SET_CONSTANT_BUFFER_SELECTOR: picks the constant buffer slot the following data fills.
-    constexpr u32 FastConstantBufferSelector = 0x446;
     constexpr u32 cb_data = MAXWELL3D_REG_INDEX(const_buffer.buffer);
     if (method >= cb_data && method < cb_data + Regs::NumCBData) {
-        return true;
-    }
-    // The native constant-buffer binds: 0x446 selects the slot the following data writes fill, and
-    // on its own changes nothing a reusable draw compares. It broke the reusable draw 34 602 times a
-    // second in Ocarina of Time, which is ~89% of its draws going back to the full path, ending ~100
-    // more render passes a frame (254 against 150) for ~14 ms of GPU time. The delta path re-pushes
-    // the handle data and rejects a draw whose handle buffer changed, so it absorbs these.
-    // EDEN_NX2_DELTA_CB=0 sends draws after a 0x446 back down the full path again, for an A/B of
-    // this fix on its own.
-    static const bool delta_cb = [] {
-        const char* value = std::getenv("EDEN_NX2_DELTA_CB");
-        return value == nullptr || std::string_view{value} != "0";
-    }();
-    if (method == FastConstantBufferSelector && delta_cb) {
         return true;
     }
     switch (method) {
@@ -443,8 +427,24 @@ bool Maxwell3D::IsFastDrawDeltaMethod(u32 method) {
 }
 
 void Maxwell3D::ProcessMethodCall(u32 method, u32 argument, u32 nonshadow_argument, bool is_last_call) {
-    if (!DrawManager::IsInstanceLoopMethod(method) && !IsFastDrawDeltaMethod(method) &&
-        !IsFastDrawQueryMethod(method)) {
+    // A fast-draw parameter changes only what the next draw re-pushes: the base vertex and instance,
+    // the vertex-ID base, the constant buffer's address, size and offset, the index buffer, and the
+    // vertex streams and formats. ProcessDirtyRegisters already keeps reuse across such a write,
+    // whichever path it took; the method path broke the chain for the same write. Ocarina of Time's
+    // vertex-ID base (0x1118, method 0x446) arrived this way 34 602 times a second: about 89% of its
+    // draws went back to the full path, ending ~100 more render passes a frame (254 against 150)
+    // for ~14 ms of GPU time.
+    // EDEN_NX2_PARAM_METHODS=0 breaks on every method that is not a delta, query or instance-loop
+    // method, as before this change, for an A/B of the fix on its own.
+    static const bool param_methods = [] {
+        const char* value = std::getenv("EDEN_NX2_PARAM_METHODS");
+        return value == nullptr || std::string_view{value} != "0";
+    }();
+    const bool breaks_fast_draw =
+        param_methods ? !IsFastDrawParameter(method)
+                      : (!DrawManager::IsInstanceLoopMethod(method) &&
+                         !IsFastDrawDeltaMethod(method) && !IsFastDrawQueryMethod(method));
+    if (breaks_fast_draw) {
         VideoCommon::Nx2FastDraw::Break(VideoCommon::Nx2FastDraw::Reason::Method, method);
     }
     if (GetNativeMacroEngine().native_turing && method == MAXWELL3D_REG_INDEX(clear_surface)) {
