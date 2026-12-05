@@ -307,11 +307,16 @@ public:
         resolve_buffers.push_back(resolve_buffer_index);
         const VkBuffer resolve_buffer = *buffers[resolve_buffer_index];
         // AMD's drivers wait on each query of a WAIT_BIT copy separately (3.8 us per query, ~5 ms
-        // a frame in Ocarina), and Intel's by about the same (3.1 us each: 220 us a copy, 17-18
-        // copies a frame, 2.7 ms measured on Xe3). Queries complete in order on the queue, so
+        // a frame in Ocarina), and Intel Windows' by about the same (3.1 us each: 220 us a copy,
+        // 17-18 copies a frame, 2.7 ms measured on Xe3). Queries complete in order on the queue, so
         // waiting for the newest one is enough before copying the range without the wait.
-        // EDEN_NX2_QUERY_WAIT_LAST=0 waits on every query of the copy again, as before this change,
-        // for an A/B of the fix on its own.
+        // Measured again after #2876/#2879 moved the resolve to one packed buffer with the ranges in
+        // recording order and a bounded scan: those waits are no longer on that path, and Ocarina of
+        // Time at 1440x810 shows 168 against 167 render passes a frame, 38.6 against 40.4 ms of GPU
+        // work and 45.8 against 45.1 ms a frame with EDEN_NX2_QUERY_WAIT_LAST on and off. Kept
+        // because it costs nothing and leaves Intel Windows on the path AMD takes; the 2.7 ms above
+        // belonged to the previous resolve code. Intel's Mesa drivers keep the per-query waits:
+        // nothing measured them. EDEN_NX2_QUERY_WAIT_LAST=0 restores them for an A/B.
         static const bool wait_last_enabled = [] {
             const char* value = std::getenv("EDEN_NX2_QUERY_WAIT_LAST");
             return value == nullptr || std::string_view{value} != "0";
@@ -320,8 +325,7 @@ public:
             wait_last_enabled &&
             (driver_id == VK_DRIVER_ID_AMD_PROPRIETARY ||
              driver_id == VK_DRIVER_ID_AMD_OPEN_SOURCE ||
-             driver_id == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS ||
-             driver_id == VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA);
+             driver_id == VK_DRIVER_ID_INTEL_PROPRIETARY_WINDOWS);
 
         struct QueryCopyRange {
             VkQueryPool query_pool;
