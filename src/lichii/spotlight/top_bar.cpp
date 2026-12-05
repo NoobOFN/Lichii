@@ -16,7 +16,6 @@
 #include <QWindow>
 
 #ifdef Q_OS_WIN
-#include <QOperatingSystemVersion>
 #include <QtMath>
 #include <qt_windows.h>
 #include <shellapi.h>
@@ -24,6 +23,7 @@
 #endif
 
 #include "lichii/game/search_field.h"
+#include "lichii/spotlight/dialog.h"
 #include "lichii/spotlight/theme.h"
 #include "lichii/spotlight/top_bar.h"
 #include "lichii/spotlight/widgets.h"
@@ -40,6 +40,17 @@ bool ClientFrame() {
 #endif
 }
 
+void UseClientFrame(QWidget* window) {
+#ifdef Q_OS_WIN
+    if (ClientFrame()) {
+        window->setWindowFlags(window->windowFlags() | Qt::WindowMinMaxButtonsHint);
+        RoundWindowCorners(window);
+    }
+#else
+    window->setWindowFlag(Qt::FramelessWindowHint, ClientFrame());
+#endif
+}
+
 namespace {
 
 void ToggleMaximized(QWidget* window) {
@@ -48,6 +59,15 @@ void ToggleMaximized(QWidget* window) {
     } else {
         window->showMaximized();
     }
+}
+
+// A modal window has no taskbar button of its own to come back from, so it minimizes the window
+// it blocks, which hides it along with that window and shows both again on restore.
+void Minimize(QWidget* window) {
+    while (window->isModal() && window->parentWidget() != nullptr) {
+        window = window->parentWidget()->window();
+    }
+    window->showMinimized();
 }
 
 } // namespace
@@ -65,7 +85,7 @@ public:
         connect(this, &QAbstractButton::clicked, this, [this] {
             switch (kind) {
             case Kind::Minimize:
-                window()->showMinimized();
+                Minimize(window());
                 break;
             case Kind::Maximize:
                 ToggleMaximized(window());
@@ -376,6 +396,14 @@ bool WindowsWindowFrame::HandleMessage(QWidget& window, void* message, qintptr* 
     return false;
 }
 
+void WindowsWindowFrame::HandleEvent(QWidget& window, QEvent* event) {
+    if (event->type() == QEvent::WinIdChange && window.internalWinId() &&
+        !window.windowFlags().testFlag(Qt::FramelessWindowHint)) {
+        SetWindowPos(reinterpret_cast<HWND>(window.internalWinId()), nullptr, 0, 0, 0, 0,
+                     SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 void WindowsWindowFrame::ScheduleGeometrySync(QWidget& window) {
     if (geometry_sync_pending) {
         return;
@@ -409,22 +437,20 @@ FrameEdges::FrameEdges(QWidget* parent) : QWidget(parent) {
 
 void FrameEdges::paintEvent(QPaintEvent*) {
     const QWidget* frame = window();
-    if (!frame->windowFlags().testFlag(Qt::FramelessWindowHint) ||
+    // On Windows the main window keeps its native frame without the caption.
+    if ((!frame->windowFlags().testFlag(Qt::FramelessWindowHint) && !NativeMainWindowFrame) ||
         (frame->windowState() & (Qt::WindowMaximized | Qt::WindowFullScreen))) {
         return;
     }
-#ifdef Q_OS_WIN
     // DWM draws the border of the rounded windows ApplyDarkToTopLevel asks for.
-    if (QOperatingSystemVersion::current() >=
-        QOperatingSystemVersion(QOperatingSystemVersion::Windows, 10, 0, 22000)) {
+    if (SystemRoundsWindows()) {
         return;
     }
-#endif
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(QPen(Color::WindowOutline(), 1));
     painter.setBrush(Qt::NoBrush);
-    const qreal radius = frame->mask().isEmpty() ? 0 : Radius::Tile - 0.5;
+    const qreal radius = std::max(0.0, frame->property(WindowCornerRadiusProperty).toReal() - 0.5);
     painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), radius, radius);
 }
 
